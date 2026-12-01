@@ -1,2 +1,3 @@
-# 全部按原字节处理(sha256 校验依赖原字节)
-* -text
+*.py text eol=lf
+*.json text eol=lf
+*.sh text eol=lf

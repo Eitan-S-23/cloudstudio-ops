@@ -8,8 +8,9 @@
 
 status 命令直接读容器自身的 cgroup 与 /proc 数据(free/uptime 读到的是宿主机
 数据,会误导),并以飞书卡片(fields 两列布局)回复;普通命令的输出以卡片
-代码块回显。clash 命令回复交互卡片:两级选择策略组与节点,点击即切换
-(mihomo 控制 API 127.0.0.1:9090),卡片回传交互经长连接接收。provider 与
+代码块回显。clash 命令回复交互卡片:节点选择/延迟、域名规则、规则组编辑、
+撤销与连接查看(mihomo 控制 API 127.0.0.1:9090),操作在后台完成并回复原会话。
+自定义设置由 clash_manager.py 管理,依赖 PyYAML,卡片由 clash_cards.py 提供。provider 与
 model 命令回复下拉选择卡片,抽屉里选中即把 codex 与 codex1~codex9 全部切到所选
 供应商或模型(cc-connect 管理接口 127.0.0.1:9820);同时支持与 cc-connect 自带
 体验一致的文本指令:/provider list|switch|current|add|remove|clear|repair|diag、
@@ -34,6 +35,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+
+from clash_manager import ClashError, ClashManager
+from clash_cards import ClashConsole, button as clash_button, row as clash_row, safe as clash_safe
 
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import P2ImMessageReceiveV1, ReplyMessageRequest, ReplyMessageRequestBody
@@ -265,33 +269,24 @@ def build_status_fields():
 
 
 # ---------- Clash 节点切换:mihomo 控制接口 + 交互卡片 ----------
-# mihomo 控制 API 监听 127.0.0.1:9090(无 secret):
+# mihomo 控制 API 监听 127.0.0.1:9090,secret 从本机配置读取:
 #   GET /proxies        列出全部策略组与节点(Selector 组含 now 当前选中)
 #   PUT /proxies/{组名}  body {"name": 节点名} 即完成切换(成功 204 空响应)
-# 卡片回传交互走长连接 CARD 帧,点击到响应需在 3 秒内完成,故切换用同步短请求;
+# 卡片回传交互走长连接 CARD 帧,3 秒内先确认接收,网络和配置操作在后台完成;
 # 卡片用 2.0 结构(旧版回传交互不支持长连接),按钮 behaviors 里的 value 即回调值。
 
 MIHOMO_API = "http://127.0.0.1:9090"
-CLASH_PAGE_SIZE = 24  # 节点列表每页按钮数(2 列 x 12 行)
+clash_manager = ClashManager(api=MIHOMO_API)
 
 
 def mihomo_get_proxies():
     """读取 /proxies 全量数据;失败抛异常"""
-    request = urllib.request.Request(MIHOMO_API + "/proxies")
-    with urllib.request.urlopen(request, timeout=5) as response:
-        return json.loads(response.read().decode("utf-8")).get("proxies", {})
+    return clash_manager.proxies()
 
 
 def mihomo_switch(group, node):
     """切换 Selector 组的选中节点;成功时 mihomo 返回 204 空响应"""
-    request = urllib.request.Request(
-        MIHOMO_API + "/proxies/" + urllib.parse.quote(group, safe=""),
-        data=json.dumps({"name": node}).encode("utf-8"),
-        method="PUT",
-        headers={"Content-Type": "application/json"},
-    )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return response.status == 204
+    return clash_manager.select(group, node)
 
 
 def _callback_button(text, value, style="default"):
@@ -361,9 +356,9 @@ def proxy_status():
     mihomo_running = "mihomo      : 运行中" in output
     api_ready = False
     try:
-        with cc_opener.open(PROXY_API, timeout=2) as response:
-            api_ready = response.status == 200
-    except (OSError, ValueError):
+        clash_manager.api("/version", timeout=2)
+        api_ready = True
+    except ClashError:
         pass
     attached = output.count("✅ 已挂")
     error = ""
@@ -417,21 +412,27 @@ def build_clash_group_card(note=""):
     ]
     if note:
         elements.append({"tag": "markdown", "content": note})
+    elements.extend([
+        clash_row(clash_button("域名规则", "rules"), clash_button("规则组管理", "groups")),
+        clash_row(clash_button("连接与命中", "connections"), clash_button("撤销修改", "confirm-rollback"), clash_button("使用说明", "help")),
+    ])
+    if clash_manager.last_sync_error:
+        elements.append({"tag": "markdown", "content": "自定义设置同步失败：" + clash_safe(clash_manager.last_sync_error, 600)})
 
     mihomo_error = ""
     try:
         proxies = mihomo_get_proxies()
     except Exception as error:
         proxies = {}
-        mihomo_error = repr(error)[:160]
+        mihomo_error = str(error) if isinstance(error, ClashError) else "无法读取节点列表"
     groups = [
         (name, info)
         for name, info in proxies.items()
-        if info.get("type") == "Selector" and name != "GLOBAL"
+        if info.get("all") and name != "GLOBAL"
     ]
     if groups:
         elements.append({"tag": "markdown", "content": "---"})
-        for name, info in groups:
+        for name, info in groups[:6]:
             now = info.get("now") or "未选择"
             elements.append({
                 "tag": "column_set",
@@ -442,18 +443,18 @@ def build_clash_group_card(note=""):
                         "width": "weighted",
                         "weight": 3,
                         "vertical_align": "center",
-                        "elements": [{"tag": "markdown", "content": f"**{name}**\n当前:{now}"}],
+                        "elements": [{"tag": "markdown", "content": f"**{clash_safe(name)}**\n当前:{clash_safe(now)}"}],
                     },
                     {
                         "tag": "column",
                         "width": "weighted",
                         "weight": 1,
                         "vertical_align": "center",
-                        "elements": [_callback_button("切换", {"a": "g", "g": name})],
+                        "elements": [clash_button("节点与延迟", "nodes", g=name)],
                     },
                 ],
             })
-        elements.append(_button_columns([_callback_button("🔄 刷新当前状态", {"a": "b"})]))
+        elements.append(clash_row(clash_button("全部规则组", "groups"), clash_button("刷新状态", "home")))
         subtitle = f"代理开关 · {len(groups)} 个策略组"
     elif mihomo_error:
         elements.append({
@@ -468,52 +469,18 @@ def build_clash_group_card(note=""):
 
 
 def handle_clash_text_command(api_client, message_id, args):
-    """clash [on|off|status]:无参数展示组合卡片,带参数则先执行代理动作。"""
-    mapping = {
-        "on": "on", "开": "on", "开启": "on", "启用": "on",
-        "off": "off", "关": "off", "关闭": "off", "停用": "off",
-        "status": "status", "状态": "status",
-    }
-    action = mapping.get((args[0] if args else "").lower())
-    note = ""
-    if action:
-        _, note = run_proxy_action(action)
-    card = build_clash_group_card(note)
-    if not _reply(api_client, message_id, card, "interactive"):
-        build_reply(api_client, message_id, note or "Clash 卡片发送失败,请检查 mihomo 是否在运行。")
+    """Text commands and callbacks share the same bounded background executor."""
+    def reply(card):
+        if not _reply(api_client, message_id, card, "interactive"):
+            build_reply(api_client, message_id, "Clash 卡片发送失败，请使用新版飞书客户端并查看管家日志。")
+    note = clash_console.start(clash_console.text_action(args), {}, reply, "message:" + message_id)
+    if note != "已接收，完成后会在此回复。":
+        build_reply(api_client, message_id, note)
 
 
 def build_clash_node_card(group, page=1):
-    """二级卡片:指定策略组的节点按钮网格;当前节点高亮,超过一页时分页"""
-    proxies = mihomo_get_proxies()
-    info = proxies.get(group) or {}
-    if info.get("type") != "Selector":
-        return build_clash_group_card()
-    nodes = list(info.get("all") or [])
-    now = info.get("now") or ""
-    pages = max(1, (len(nodes) + CLASH_PAGE_SIZE - 1) // CLASH_PAGE_SIZE)
-    page = min(max(1, int(page or 1)), pages)
-    page_nodes = nodes[(page - 1) * CLASH_PAGE_SIZE:page * CLASH_PAGE_SIZE]
-
-    elements = []
-    for i in range(0, len(page_nodes), 2):
-        elements.append(_button_columns([
-            _callback_button(
-                node,
-                {"a": "n", "g": group, "n": node},
-                style="primary" if node == now else "default",
-            )
-            for node in page_nodes[i:i + 2]
-        ]))
-    nav = []
-    if page > 1:
-        nav.append(_callback_button("⬅️ 上一页", {"a": "p", "g": group, "p": page - 1}))
-    nav.append(_callback_button("↩️ 返回", {"a": "b"}))
-    if page < pages:
-        nav.append(_callback_button("下一页 ➡️", {"a": "p", "g": group, "p": page + 1}))
-    elements.append(_button_columns(nav))
-    subtitle = f"第 {page}/{pages} 页 · 当前:{now} · 共 {len(nodes)} 项"
-    return _clash_card(f"🔀 {group}", subtitle, elements)
+    """Compatibility entry point for callers of the previous node view."""
+    return clash_console.nodes(group, page)
 
 
 def build_clash_result_card(group, old_now, node, ok, detail=""):
@@ -532,6 +499,9 @@ def build_clash_result_card(group, old_now, node, ok, detail=""):
         ]),
     ]
     return _clash_card(f"{icon} Clash 节点切换", "", elements, template=template)
+
+
+clash_console = ClashConsole(clash_manager, build_clash_group_card, run_proxy_action)
 
 
 # ---------- cc-connect 供应商 / 模型一键切换 ----------
@@ -1630,7 +1600,7 @@ def start_cc_switch(api_client, message_id, kind, value, force_repair=False):
 
 
 def make_card_action_handler(config, api_client=None):
-    """卡片回传交互处理器:所有点击同步处理并返回新卡片(3 秒内),即点即更新"""
+    """Authorize callbacks; Clash work acknowledges immediately and replies asynchronously."""
 
     def respond(card=None, toast_type=None, toast_text=None):
         payload = {}
@@ -1649,6 +1619,25 @@ def make_card_action_handler(config, api_client=None):
                 return respond(toast_type="error", toast_text="未授权,仅管理员可操作")
             value = (event.action.value if event and event.action else None) or {}
             action = value.get("a")
+            # Dispatch forms before provider/model dropdowns. All Clash I/O runs off-callback.
+            legacy = {"x": "proxy", "b": "home", "g": "nodes", "p": "nodes", "n": "select"}
+            if action in legacy or (isinstance(action, str) and action.startswith("clash:")):
+                context = getattr(event, "context", None)
+                message_id = getattr(context, "open_message_id", "") or ""
+                if api_client is None or not message_id:
+                    return respond(toast_type="error", toast_text="缺少回复上下文，请重新发送 clash。")
+                value = dict(value)
+                if action in legacy:
+                    value["a"] = "clash:" + legacy[action]
+                fields = getattr(event.action, "form_value", None) or {}
+
+                def reply(card):
+                    if not _reply(api_client, message_id, card, "interactive"):
+                        build_reply(api_client, message_id, "Clash 卡片发送失败，请重新发送 clash 并查看当前状态。")
+
+                event_id = getattr(getattr(data, "header", None), "event_id", "") or ""
+                note = clash_console.start(value, fields, reply, event_id)
+                return respond(toast_type="info", toast_text=note)
             # 下拉抽屉(select_static)选中即回调:选中值在 action.option,形如 "provider|名称"
             option = (getattr(event.action, "option", "") or "") if event and event.action else ""
             if option:
@@ -1666,50 +1655,6 @@ def make_card_action_handler(config, api_client=None):
                     toast_type="info",
                     toast_text=f"开始切换{label}:{target}",
                 )
-            if action == "x":
-                sub = value.get("s", "status")
-                if sub in ("on", "off"):
-                    context = getattr(event, "context", None)
-                    message_id = getattr(context, "open_message_id", "") or ""
-
-                    def worker():
-                        try:
-                            _, note = run_proxy_action(sub)
-                            card = build_clash_group_card(note)
-                            if not _reply(api_client, message_id, card, "interactive"):
-                                build_reply(api_client, message_id, note)
-                        except Exception as error:  # 后台线程异常不能影响长连接
-                            print(f"代理切换后台任务异常: {error!r}", file=sys.stderr, flush=True)
-
-                    threading.Thread(target=worker, daemon=True, name="proxy-switch").start()
-                    return respond(toast_type="info", toast_text="正在切换代理,完成后在此回复…")
-                return respond(card=build_clash_group_card())
-            if action == "b":
-                return respond(card=build_clash_group_card())
-            if action == "g":
-                return respond(card=build_clash_node_card(value.get("g", ""), 1))
-            if action == "p":
-                return respond(card=build_clash_node_card(value.get("g", ""), int(value.get("p", 1))))
-            if action == "n":
-                group, node = value.get("g", ""), value.get("n", "")
-                old_now = ""
-                detail = ""
-                try:
-                    info = mihomo_get_proxies().get(group) or {}
-                    old_now = info.get("now") or ""
-                    mihomo_switch(group, node)
-                except Exception as error:
-                    detail = repr(error)
-                # 重读实际状态确认切换是否落定
-                confirmed = False
-                try:
-                    confirmed = (mihomo_get_proxies().get(group) or {}).get("now") == node
-                except Exception:
-                    pass
-                card = build_clash_result_card(group, old_now, node, confirmed, detail)
-                if confirmed:
-                    return respond(card=card, toast_type="success", toast_text=f"已切换到 {node}")
-                return respond(card=card, toast_type="error", toast_text="切换未生效,详见卡片")
             # cc-connect 供应商 / 模型:刷新当前列表
             if action == "cp":
                 return respond(card=build_cc_provider_card())
@@ -1972,6 +1917,7 @@ def main():
         .app_secret(config["app_secret"])
         .build()
     )
+    clash_manager.start_reconcile()
 
     def on_message(data: P2ImMessageReceiveV1) -> None:
         try:

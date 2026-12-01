@@ -17,3 +17,8 @@
 | `tencent-proxy` | Clash/agent 代理一键开关(`on`/`off`/`status`),由 clash 卡片调用 |
 | `set-agent-proxy.py` | 读写 `cc-connect/config.toml` 的 agent 代理变量,供 `tencent-proxy` 调用 |
 | `manifest.json` | 部署清单:版本号 + 文件哈希 |
+| `clash_manager.py` | Clash 自定义规则、规则组、校验、热加载、撤销与持久化 |
+| `clash_cards.py` | 节点延迟、规则/规则组表单、连接查看与后台回调 |
+
+扩展版 Clash 管理的使用方式、依赖、保存位置、部署前提和测试见 [CLASH.md](CLASH.md)。
+源码及离线测试完成不代表已经在容器上线；发布前必须核对目标容器和实际依赖。
