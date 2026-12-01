@@ -400,21 +400,21 @@ def run_proxy_action(action):
 
 
 def build_clash_group_card(note=""):
-    """一级卡片:代理开关 + 策略组清单(仅 Selector 组,GLOBAL 排除)。"""
+    """Mobile-friendly proxy controls and a preview of policy groups (excluding GLOBAL)."""
     state = proxy_status()
     elements = [
         {"tag": "markdown", "content": _proxy_summary(state)},
-        _button_columns([
-            _callback_button("🟢 开启代理", {"a": "x", "s": "on"}, style="primary"),
-            _callback_button("🔴 关闭代理", {"a": "x", "s": "off"}, style="danger"),
-            _callback_button("🔄 刷新状态", {"a": "x", "s": "status"}),
-        ]),
+        clash_row(
+            clash_button("开启代理", "proxy", s="on", style="primary"),
+            clash_button("关闭代理", "proxy", s="off", style="danger"),
+        ),
+        clash_row(clash_button("刷新状态", "home"), clash_button("使用说明", "help")),
     ]
     if note:
         elements.append({"tag": "markdown", "content": note})
     elements.extend([
-        clash_row(clash_button("域名规则", "rules"), clash_button("规则组管理", "groups")),
-        clash_row(clash_button("连接与命中", "connections"), clash_button("撤销修改", "confirm-rollback"), clash_button("使用说明", "help")),
+        clash_row(clash_button("域名规则", "rules"), clash_button("规则组", "groups")),
+        clash_row(clash_button("查看连接", "connections"), clash_button("撤销修改", "confirm-rollback")),
     ])
     if clash_manager.last_sync_error:
         elements.append({"tag": "markdown", "content": "自定义设置同步失败：" + clash_safe(clash_manager.last_sync_error, 600)})
@@ -434,27 +434,11 @@ def build_clash_group_card(note=""):
         elements.append({"tag": "markdown", "content": "---"})
         for name, info in groups[:6]:
             now = info.get("now") or "未选择"
-            elements.append({
-                "tag": "column_set",
-                "flex_mode": "none",
-                "columns": [
-                    {
-                        "tag": "column",
-                        "width": "weighted",
-                        "weight": 3,
-                        "vertical_align": "center",
-                        "elements": [{"tag": "markdown", "content": f"**{clash_safe(name)}**\n当前:{clash_safe(now)}"}],
-                    },
-                    {
-                        "tag": "column",
-                        "width": "weighted",
-                        "weight": 1,
-                        "vertical_align": "center",
-                        "elements": [clash_button("节点与延迟", "nodes", g=name)],
-                    },
-                ],
-            })
-        elements.append(clash_row(clash_button("全部规则组", "groups"), clash_button("刷新状态", "home")))
+            elements.extend([
+                {"tag": "markdown", "content": f"**{clash_safe(name)}**\n当前:{clash_safe(now)}"},
+                clash_button("节点与延迟", "nodes", g=name),
+            ])
+        elements.append(clash_row(clash_button("全部分组", "groups"), clash_button("刷新状态", "home")))
         subtitle = f"代理开关 · {len(groups)} 个策略组"
     elif mihomo_error:
         elements.append({

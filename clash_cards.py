@@ -32,7 +32,8 @@ def button(label, action, style="default", **values):
 
 
 def row(*buttons):
-    return {"tag": "column_set", "flex_mode": "none", "columns": [
+    # Two columns per mobile row instead of squeezing every action onto one line.
+    return {"tag": "column_set", "flex_mode": "bisect" if len(buttons) > 1 else "stretch", "columns": [
         {"tag": "column", "width": "weighted", "weight": 1, "elements": [item]} for item in buttons]}
 
 
@@ -131,7 +132,7 @@ class ClashConsole:
                 detail += " · " + safe(delay.get("time", ""), 60) + " · " + safe(delay.get("source", ""))
             elements.append(markdown(f"{'当前 · ' if node == info.get('now') else ''}{safe(node)}\n{detail}"))
             if info.get("type") == "Selector":
-                elements.append(button("选择 " + node, "select", g=group, n=node, p=page,
+                elements.append(button("当前已选" if node == info.get("now") else "选择节点", "select", g=group, n=node, p=page,
                                        style="primary" if node == info.get("now") else "default"))
         elements += [row(button("测本页", "measure", g=group, p=page), button("刷新", "nodes", g=group, p=page)),
                      navigation("nodes", page, pages, g=group)]
@@ -144,7 +145,7 @@ class ClashConsole:
         elements = [markdown(safe(note, 1000))] if note else []
         elements.append(markdown("Clash 处于规则（rule）模式时，按从上到下首条匹配生效。自定义规则排在订阅规则之前；只影响经过本机 Clash 的新连接。"))
         if not base:
-            elements.append(row(button("添加规则", "rule-form", style="primary"), button("查看订阅规则", "base-rules")))
+            elements.append(row(button("添加规则", "rule-form", style="primary"), button("订阅规则", "base-rules")))
         if not items:
             elements.append(markdown("暂无规则。"))
         for index, item in enumerate(items, (page - 1) * 6 + 1):
@@ -187,15 +188,15 @@ class ClashConsole:
         groups = self.manager.groups(snapshot)
         items, page, pages = paginate(list(groups), page)
         elements = [markdown(safe(note, 1000))] if note else []
-        elements.append(row(button("新建规则组", "group-form", style="primary"), button("可用成员", "candidates")))
+        elements.append(row(button("新建组", "group-form", style="primary"), button("可用成员", "candidates")))
         for name in items:
             group = groups[name]
             local = name in snapshot["state"]["policy"]["groups"]
             elements.append(markdown(f"**{safe(name)}**\n{GROUP_LABELS.get(group.get('type'), safe(group.get('type')))} · {'本地自定义' if local else '订阅原有'}\n"
                                      f"{len(group.get('proxies', []))} 个固定成员 · {len(group.get('use', []))} 个订阅提供者"))
-            actions = [button("节点与延迟", "nodes", g=name), button("编辑", "group-form", g=name)]
+            actions = [button("查看节点", "nodes", g=name), button("编辑", "group-form", g=name)]
             if local:
-                actions.append(button("删除/恢复", "confirm-group-delete", g=name, rev=snapshot["revision"]))
+                actions.append(button("删除覆盖", "confirm-group-delete", g=name, rev=snapshot["revision"]))
             elements.append(row(*actions))
         elements.append(navigation("groups", page, pages))
         return card("规则组管理", elements, f"第 {page}/{pages} 页 · 共 {len(groups)} 组")
@@ -229,7 +230,7 @@ class ClashConsole:
                           input_field("proxies", "节点、子组或 DIRECT，每行一项", "" if name else "DIRECT", multiline=True),
                           input_field("use", "订阅提供者名称，每行一项", multiline=True)],
                          "group-save", g=name, rev=snapshot["revision"]),
-                    row(button("查看可用成员", "candidates"), button("返回规则组", "groups"))]
+                    row(button("可用成员", "candidates"), button("返回列表", "groups"))]
         return card("编辑规则组" if name else "新建规则组", elements, name)
 
     def confirm(self, action, value):

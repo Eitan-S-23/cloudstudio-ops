@@ -29,6 +29,16 @@ The previous bot and version marker are backed up under
 copied application credentials or subscription configuration. Local policy is initialized
 empty and ready for the administrator's rules; native node-selection persistence is enabled.
 
+## Mobile Layout Fix (Manifest 21)
+
+The administrator's mobile screenshot showed truncated labels in three-column actions
+and the narrow group sidebar. Clash action rows now use Feishu's native two-column
+mobile wrapping (`flex_mode: bisect`); a single action stretches to the row width.
+The home card's group action occupies its own full-width line, and node names remain
+in the wrapping description with short selection buttons below them. Shared provider
+and model card layouts are unaffected. Send `clash` again to obtain the revised card;
+already-posted cards retain their original layout.
+
 ## User Commands
 
 | Command | Result |

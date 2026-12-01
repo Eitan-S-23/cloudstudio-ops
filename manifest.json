@@ -1,5 +1,5 @@
 {
-  "version": 20,
+  "version": 21,
   "updated": "2026-12-02",
   "restart": "bot",
   "files": [
@@ -9,11 +9,11 @@
     },
     {
       "path": "clash_cards.py",
-      "sha256": "e9510730fd4834bb75c269a7b81b38aa1baca98d40dc867a48b66b4199c406c6"
+      "sha256": "0a24b946e5456c273ab883d568877b57ec99046b77a215409a2483158c3766c7"
     },
     {
       "path": "feishu-bot.py",
-      "sha256": "33ceef6ea6d2813bda630eeb3306da0c102dc1dbf44b4567b924cc4b27968389"
+      "sha256": "1800171cff6a69ce04d350411d81afd2771b14576508bb40fba21d4e42d6829a"
     }
   ]
 }
