@@ -12,7 +12,7 @@
 
 | 文件 | 用途 |
 |---|---|
-| `feishu-bot.py` | 飞书命令机器人(命令执行、状态卡片、clash 节点切换卡片、代理开关卡片、cc-connect 供应商/模型切换卡片、自动部署轮询) |
+| `feishu-bot.py` | 飞书命令机器人(命令执行、状态、Clash 节点测速和分流管理、代理开关、cc-connect 供应商/模型切换、自动部署轮询) |
 | `run-new-api.sh` | new-api 与机器人的启动脚本(preview.yml 调用) |
 | `tencent-proxy` | Clash/agent 代理一键开关(`on`/`off`/`status`),由 clash 卡片调用 |
 | `set-agent-proxy.py` | 读写 `cc-connect/config.toml` 的 agent 代理变量,供 `tencent-proxy` 调用 |
@@ -21,4 +21,4 @@
 | `clash_cards.py` | 节点延迟、规则/规则组表单、连接查看与后台回调 |
 
 扩展版 Clash 管理的使用方式、依赖、保存位置、部署前提和测试见 [CLASH.md](CLASH.md)。
-源码及离线测试完成不代表已经在容器上线；发布前必须核对目标容器和实际依赖。
+腾讯容器1于 2026-12-02 经原通道部署版本 20；实装与验收范围见 CLASH.md，飞书中发送 `clash` 使用。

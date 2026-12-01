@@ -5,6 +5,30 @@ This source package extends the existing Feishu command butler on Tencent contai
 Operational access and rollout requirements remain in the canonical
 `server-ops-docs/tencent/` documentation. This file describes the source contract.
 
+## Deployment Verification (2026-12-02)
+
+Manifest version 20 was delivered through the existing GitHub poller and all three
+deployed Python files matched their manifest hashes. The butler restarted and
+reconnected; new-api, cc-connect and Mihomo retained their original processes.
+The runtime uses Python 3.11.1, PyYAML 6.0.2, and Mihomo v1.19.31.
+
+- All 26 offline checks passed. The native Windows v1.19.34 smoke test also passed.
+- The container's own v1.19.31 validated its merged production configuration.
+- A bounded live probe covered 9 entries: 7 reachable, 2 unavailable or skipped.
+- A disposable `.invalid` domain verified live save, edit, undo and deletion. The rule
+  and its test history were removed; no test routing policy remains.
+- The base subscription and cc-connect configuration hashes stayed unchanged, and all
+  manually selected nodes were retained. Private state/configuration permissions passed.
+- Feishu's CardKit API accepted the rule form, group form, home, groups, rules,
+  connections and nodes cards. No chat messages were sent by the validation script.
+- Real user clicks and mobile/desktop visual inspection remain an administrator check.
+
+The previous bot and version marker are backed up under
+`/workspace/.cache/clash-console-20261202/backup/`. Sanitized validation evidence is at
+`/workspace/.cache/clash-console-20261202/verification.json`. This backup contains no
+copied application credentials or subscription configuration. Local policy is initialized
+empty and ready for the administrator's rules; native node-selection persistence is enabled.
+
 ## User Commands
 
 | Command | Result |
