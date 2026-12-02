@@ -100,7 +100,9 @@ def home_card(manager, state, label, note="", *, local=False, allow_control=True
         f"**控制接口：** {'✅ 就绪' if ready else '不可用'}",
     ]
     if not local:
-        lines.append(f"**agent 接入：** {attached}/{total} 个" if total else f"**agent 接入：** {attached} 个")
+        lines.append(
+            f"**agent 接入：** {attached}/{total} 个" if total else f"**agent 接入：** {attached} 个"
+        )
     if mode == "direct":
         lines.append("经过 Clash 的请求全部直连，内核继续运行。")
     elements = [markdown("\n".join(lines))]
@@ -127,7 +129,10 @@ def home_card(manager, state, label, note="", *, local=False, allow_control=True
         row(mode_button("rule"), mode_button("global")),
         row(mode_button("direct"), button("全局节点", "nodes", g="GLOBAL", disabled=not ready)),
         row(button("域名规则", "rules"), button("规则组", "groups")),
-        row(button("当前连接", "connections"), button("撤销修改", "confirm-rollback", disabled=not allow_control)),
+        row(
+            button("当前连接", "connections"),
+            button("撤销修改", "confirm-rollback", disabled=not allow_control),
+        ),
         row(button("刷新状态", "home"), button("使用说明", "help")),
     ]
     if ready:
@@ -571,9 +576,13 @@ class ClashConsole:
             sub = value.get("s")
             if sub not in ("on", "off"):
                 return self.home()
-            _, note = self.proxy_action(sub)
+            ok, note = self.proxy_action(sub)
+            if not ok:
+                raise ClashError("代理开关未完成，请刷新查看实际状态。")
             if sub == "on":
                 self.manager.reconcile(force=True)
+                if self.manager.mode() == "direct":
+                    note = "Clash 已开启；当前为直连模式，请求全部直连。"
             return self.home(note)
         if action == "help":
             return self.help()

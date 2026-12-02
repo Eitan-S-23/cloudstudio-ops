@@ -92,6 +92,24 @@ class ModeTests(unittest.TestCase):
             console.render({"a": "clash:mode", "s": "global"})
         home.assert_not_called()
 
+    def test_on_in_direct_mode_does_not_claim_proxy_routing(self):
+        self.manager.reconcile = Mock()
+        self.manager.mode = Mock(return_value="direct")
+        home = Mock()
+        console = ClashConsole(self.manager, home, Mock(return_value=(True, "代理已开启")))
+        console.render({"a": "clash:proxy", "s": "on"})
+        self.assertIn("请求全部直连", home.call_args.args[0])
+        self.assertNotIn("代理已开启", home.call_args.args[0])
+
+    def test_failed_proxy_action_does_not_reconcile_or_claim_success(self):
+        self.manager.reconcile = Mock()
+        home = Mock()
+        console = ClashConsole(self.manager, home, Mock(return_value=(False, "failed")))
+        with self.assertRaises(ClashError):
+            console.render({"a": "clash:proxy", "s": "on"})
+        self.manager.reconcile.assert_not_called()
+        home.assert_not_called()
+
     def test_home_cannot_claim_enabled_when_mode_read_fails_or_agents_partial(self):
         manager = Mock(last_sync_error="")
         manager.mode.side_effect = ClashError("unavailable")
