@@ -345,35 +345,32 @@ def proxy_helper():
 
 
 def proxy_status():
-    """读取代理开关状态;helper 缺失或执行失败时返回可展示的错误,不抛异常。"""
-    helper = proxy_helper()
-    output = ""
-    try:
-        output, _, _ = run_shell(f"bash {helper} status", timeout=20)
-    except Exception as error:
-        output = f"读取失败:{error!r}"
-    output = output.strip()
-    mihomo_running = "mihomo      : 运行中" in output
+    """Read structured agent configuration; status must not depend on shell PATH."""
+    import tomllib
+
     api_ready = False
     try:
         clash_manager.api("/version", timeout=2)
         api_ready = True
     except ClashError:
         pass
-    attached = output.count("✅ 已挂")
-    total = sum(bool(re.search(r"type=(codex|claudecode)\s", line)) for line in output.splitlines())
-    error = ""
-    if not output or "No such file or directory" in output or "command not found" in output:
-        error = f"开关程序不可用:{helper}"
-    return {
-        "output": output,
-        "mihomo_running": mihomo_running,
-        "api_ready": api_ready,
-        "attached": attached,
-        "total": total,
-        "enabled": mihomo_running and api_ready and attached > 0,
-        "error": error,
-    }
+    running = api_ready or bool(clash_manager._engine_identity())
+    attached, total, error = 0, 0, ""
+    try:
+        document = tomllib.loads(CC_CONFIG_PATH.read_text(encoding="utf-8"))
+        for project in document.get("projects", []):
+            agent = project.get("agent") or {}
+            if agent.get("type") not in {"codex", "claudecode"}:
+                continue
+            total += 1
+            env = (agent.get("options") or {}).get("env") or {}
+            attached += all(key in env for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        error = "无法读取 agent 接入配置，请检查 cc-connect 配置。"
+    if not os.path.isfile(proxy_helper()):
+        error = "代理开关程序不可用，请检查部署。"
+    return {"mihomo_running": running, "api_ready": api_ready, "attached": attached, "total": total,
+            "enabled": running and api_ready and attached > 0 and not error, "error": error}
 
 
 def _proxy_summary(state):
