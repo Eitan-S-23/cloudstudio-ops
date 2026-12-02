@@ -37,7 +37,7 @@ import urllib.request
 from pathlib import Path
 
 from clash_manager import ClashError, ClashManager
-from clash_cards import ClashConsole, button as clash_button, row as clash_row, safe as clash_safe
+from clash_cards import ClashConsole, home_card
 
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import P2ImMessageReceiveV1, ReplyMessageRequest, ReplyMessageRequestBody
@@ -361,6 +361,7 @@ def proxy_status():
     except ClashError:
         pass
     attached = output.count("✅ 已挂")
+    total = sum(bool(re.search(r"type=(codex|claudecode)\s", line)) for line in output.splitlines())
     error = ""
     if not output or "No such file or directory" in output or "command not found" in output:
         error = f"开关程序不可用:{helper}"
@@ -369,6 +370,7 @@ def proxy_status():
         "mihomo_running": mihomo_running,
         "api_ready": api_ready,
         "attached": attached,
+        "total": total,
         "enabled": mihomo_running and api_ready and attached > 0,
         "error": error,
     }
@@ -395,61 +397,13 @@ def _proxy_summary(state):
 def run_proxy_action(action):
     helper = proxy_helper()
     output, returncode, _ = run_shell(f"bash {helper} {action}", timeout=90)
-    note = ("✅ " if returncode == 0 else "❌ ") + (output.strip() or f"退出码 {returncode}")
-    return returncode == 0, note
+    if returncode != 0:
+        raise ClashError("代理开关未完成，请刷新状态后检查。")
+    return True, "代理已开启。" if action == "on" else "代理已关闭，内核已停止。"
 
 
 def build_clash_group_card(note=""):
-    """Mobile-friendly proxy controls and a preview of policy groups (excluding GLOBAL)."""
-    state = proxy_status()
-    elements = [
-        {"tag": "markdown", "content": _proxy_summary(state)},
-        clash_row(
-            clash_button("开启代理", "proxy", s="on", style="primary"),
-            clash_button("关闭代理", "proxy", s="off", style="danger"),
-        ),
-        clash_row(clash_button("刷新状态", "home"), clash_button("使用说明", "help")),
-    ]
-    if note:
-        elements.append({"tag": "markdown", "content": note})
-    elements.extend([
-        clash_row(clash_button("域名规则", "rules"), clash_button("规则组", "groups")),
-        clash_row(clash_button("查看连接", "connections"), clash_button("撤销修改", "confirm-rollback")),
-    ])
-    if clash_manager.last_sync_error:
-        elements.append({"tag": "markdown", "content": "自定义设置同步失败：" + clash_safe(clash_manager.last_sync_error, 600)})
-
-    mihomo_error = ""
-    try:
-        proxies = mihomo_get_proxies()
-    except Exception as error:
-        proxies = {}
-        mihomo_error = str(error) if isinstance(error, ClashError) else "无法读取节点列表"
-    groups = [
-        (name, info)
-        for name, info in proxies.items()
-        if info.get("all") and name != "GLOBAL"
-    ]
-    if groups:
-        elements.append({"tag": "markdown", "content": "---"})
-        for name, info in groups[:6]:
-            now = info.get("now") or "未选择"
-            elements.extend([
-                {"tag": "markdown", "content": f"**{clash_safe(name)}**\n当前:{clash_safe(now)}"},
-                clash_button("节点与延迟", "nodes", g=name),
-            ])
-        elements.append(clash_row(clash_button("全部分组", "groups"), clash_button("刷新状态", "home")))
-        subtitle = f"代理开关 · {len(groups)} 个策略组"
-    elif mihomo_error:
-        elements.append({
-            "tag": "markdown",
-            "content": f"节点列表不可用:{mihomo_error}\n可先点「开启代理」拉起 mihomo。",
-        })
-        subtitle = "代理开关 · 节点不可用"
-    else:
-        elements.append({"tag": "markdown", "content": "未发现可手动切换(Selector)的策略组。"})
-        subtitle = "代理开关"
-    return _clash_card("🔀 Clash 节点与代理", subtitle, elements)
+    return home_card(clash_manager, proxy_status(), "腾讯容器1", note)
 
 
 def handle_clash_text_command(api_client, message_id, args):

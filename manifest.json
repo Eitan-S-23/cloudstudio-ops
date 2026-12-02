@@ -1,19 +1,19 @@
 {
-  "version": 21,
+  "version": 22,
   "updated": "2026-12-02",
   "restart": "bot",
   "files": [
     {
       "path": "clash_manager.py",
-      "sha256": "ad72ec3c3c17e96ab95e9aba8414850d08124a8c6d2a3ce2b979343a8c8bbcf5"
+      "sha256": "724feed31a8ca46267d230c98a3ce6abdda4b444d4be5a77f9dee9c9779d859c"
     },
     {
       "path": "clash_cards.py",
-      "sha256": "0a24b946e5456c273ab883d568877b57ec99046b77a215409a2483158c3766c7"
+      "sha256": "698b72894a6db47f68f809baa855210a9c67f92f7142993f04034ebb8685b517"
     },
     {
       "path": "feishu-bot.py",
-      "sha256": "1800171cff6a69ce04d350411d81afd2771b14576508bb40fba21d4e42d6829a"
+      "sha256": "d8b88541bbb84a1ea59c6de5f6e3cc0cbdc9f62bbfe199fb6bdcbad7f27c58ec"
     }
   ]
 }

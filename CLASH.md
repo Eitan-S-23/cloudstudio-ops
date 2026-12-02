@@ -167,3 +167,20 @@ four group types, three domain rule types, selected-node persistence, undo and s
 merging. It stops its own process and removes the temporary configuration afterward;
 the verified archive/executable remain in the ignored cache. This does not replace
 validation against the container's actual Mihomo build.
+# Unified Status and Mode Controls (2026-12-02)
+
+The home card shares its renderer with Tencent container 2, Huawei and the local
+bot: colored proxy state, Chinese mode, core/API status, agent attachment count,
+colored on/off controls and mode buttons. Partial attachment and unavailable
+controllers are distinct states. Opening the card never switches the proxy.
+
+Use `/clash mode rule`, `/clash mode global` or `/clash mode direct`, or the mode
+buttons. Changes use authenticated PATCH /configs and verify the live readback.
+An unavailable core must be started first; switching mode does not start or stop
+services, change agent environments, or close existing connections. GLOBAL node
+selection uses the same membership/readback checks as other selectors.
+
+Rule/group reloads preserve the current live mode. A core restart still uses its
+startup configuration; mode buttons do not overwrite the subscription YAML.
+The existing on/off helper retains its service/agent behavior. Deploy all three
+manifest files together. No cc-connect program update is part of this change.
