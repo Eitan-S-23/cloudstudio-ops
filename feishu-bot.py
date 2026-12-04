@@ -38,6 +38,7 @@ from pathlib import Path
 
 from clash_manager import ClashError, ClashManager
 from clash_cards import ClashConsole, home_card
+from clash_files import RuleFiles
 
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import P2ImMessageReceiveV1, ReplyMessageRequest, ReplyMessageRequestBody
@@ -403,12 +404,45 @@ def build_clash_group_card(note=""):
     return home_card(clash_manager, proxy_status(), "腾讯容器1", note)
 
 
-def handle_clash_text_command(api_client, message_id, args):
+def clash_delivery(api_client, message_id):
+    from lark_oapi.core.token import TokenManager
+
+    files = RuleFiles(lambda: TokenManager.get_self_tenant_token(api_client._config))
+
+    def reply(card):
+        if not _reply(api_client, message_id, card, "interactive"):
+            build_reply(api_client, message_id, "Clash 卡片发送失败，请重新发送 clash。")
+
+    def send_file(name, content):
+        key = files.upload(name, content)
+        return _reply(api_client, message_id, {"file_key": key}, "file")
+
+    return reply, send_file, files
+
+
+def handle_clash_file(api_client, message, owner):
+    content = json.loads(message.content)
+    name, key = content.get("file_name"), content.get("file_key")
+    if not isinstance(name, str) or len(name) > 255 or not name.lower().endswith((".yaml", ".yml", ".txt")):
+        build_reply(api_client, message.message_id, "请上传 .yaml、.yml 或 .txt 规则文件。")
+        return
+    reply, send_file, files = clash_delivery(api_client, message.message_id)
+    note = clash_console.start(
+        {"a": "clash:transfer-upload"}, {}, reply, "message:" + message.message_id,
+        owner=owner, send_file=send_file, file_input=lambda: files.download(message.message_id, key),
+    )
+    if note != "已接收，完成后会在此回复。":
+        build_reply(api_client, message.message_id, note)
+
+
+def handle_clash_text_command(api_client, message_id, args, user="", chat=""):
     """Text commands and callbacks share the same bounded background executor."""
     def reply(card):
         if not _reply(api_client, message_id, card, "interactive"):
             build_reply(api_client, message_id, "Clash 卡片发送失败，请使用新版飞书客户端并查看管家日志。")
-    note = clash_console.start(clash_console.text_action(args), {}, reply, "message:" + message_id)
+    _, send_file, _ = clash_delivery(api_client, message_id)
+    note = clash_console.start(clash_console.text_action(args), {}, reply, "message:" + message_id,
+                               owner=(user, chat), send_file=send_file)
     if note != "已接收，完成后会在此回复。":
         build_reply(api_client, message_id, note)
 
@@ -437,6 +471,7 @@ def build_clash_result_card(group, old_now, node, ok, detail=""):
 
 
 clash_console = ClashConsole(clash_manager, build_clash_group_card, run_proxy_action)
+clash_console.configure_transfers("腾讯容器1")
 
 
 # ---------- cc-connect 供应商 / 模型一键切换 ----------
@@ -1571,7 +1606,10 @@ def make_card_action_handler(config, api_client=None):
                         build_reply(api_client, message_id, "Clash 卡片发送失败，请重新发送 clash 并查看当前状态。")
 
                 event_id = getattr(getattr(data, "header", None), "event_id", "") or ""
-                note = clash_console.start(value, fields, reply, event_id)
+                _, send_file, _ = clash_delivery(api_client, message_id)
+                chat_id = getattr(context, "open_chat_id", "") or ""
+                note = clash_console.start(value, fields, reply, event_id,
+                                           owner=(operator, chat_id), send_file=send_file)
                 return respond(toast_type="info", toast_text=note)
             # 下拉抽屉(select_static)选中即回调:选中值在 action.option,形如 "provider|名称"
             option = (getattr(event.action, "option", "") or "") if event and event.action else ""
@@ -1871,6 +1909,12 @@ def main():
 
             sender = event.sender.sender_id.open_id
             message = event.message
+            if message.message_type == "file":
+                if (event.sender.sender_type != "user" or message.chat_type != "p2p"
+                        or sender != config.get("owner_open_id") or len(message.content) > 4096):
+                    return
+                handle_clash_file(api_client, message, (sender, message.chat_id))
+                return
             if message.message_type != "text":
                 build_reply(api_client, message.message_id, "只支持文本命令")
                 return
@@ -1896,8 +1940,10 @@ def main():
                 except Exception as error:
                     build_reply(api_client, message.message_id, f"状态采集失败:{error!r}")
             elif route == "clash":
+                if event.sender.sender_type != "user" or message.chat_type != "p2p":
+                    return
                 try:
-                    handle_clash_text_command(api_client, message.message_id, payload or [])
+                    handle_clash_text_command(api_client, message.message_id, payload or [], sender, message.chat_id)
                 except Exception as error:
                     build_reply(api_client, message.message_id, f"读取 Clash 状态失败:{error!r}")
             # provider / model:下拉卡片或文本指令,切换与修复都作用于 codex 及 codex1~codex9

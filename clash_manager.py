@@ -23,6 +23,7 @@ BUILTINS = {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 MAX_RULES = 200
 MAX_GROUPS = 40
 PAGE_SIZE = 12
+IMPORT_NO_CHANGE = "规则相同，无需修改；未新增撤销记录。"
 
 
 class ClashError(Exception):
@@ -301,6 +302,30 @@ class ClashManager:
         snapshot = snapshot or self.snapshot()
         return sorted({"DIRECT", "REJECT", *self.groups(snapshot)})
 
+    def transfer(self, request):
+        if __package__:
+            from .clash_transfer import export_rules, plan_import, validate_transfer_request
+        else:
+            from clash_transfer import export_rules, plan_import, validate_transfer_request
+
+        request = validate_transfer_request(request)
+        operation = request["operation"]
+        if operation == "apply":
+            note = self.change("rules-import", request, request.get("revision", ""))
+            return {"note": note, "changed": note != IMPORT_NO_CHANGE}
+        snapshot = self.snapshot()
+        rules = snapshot["state"]["policy"]["rules"]
+        if operation == "context":
+            return {"revision": snapshot["revision"], "targets": self.targets(snapshot), "count": len(rules)}
+        if operation == "export":
+            return {"content": export_rules(rules), "count": len(rules)}
+        if snapshot["revision"] != request.get("revision"):
+            raise StaleState("配置已变化，请重新开始导入并预览。")
+        return plan_import(
+            rules, self.targets(snapshot), request["text"], request["mode"],
+            request.get("mapping"), request.get("choices"),
+        )
+
     def _validate_policy(self, policy, base):
         rules, overrides = policy.get("rules"), policy.get("groups")
         if (
@@ -529,7 +554,26 @@ class ClashManager:
             policy = state["policy"]
             previous = copy.deepcopy(policy)
             rules = policy["rules"]
-            if action == "rule-save":
+            if action == "rules-import":
+                if __package__:
+                    from .clash_transfer import plan_import
+                else:
+                    from clash_transfer import plan_import
+
+                plan = plan_import(
+                    rules, self.targets(snapshot), payload["text"], payload["mode"],
+                    payload.get("mapping"), payload.get("choices"),
+                )
+                if not plan["ready"] or plan["hash"] != payload.get("plan_hash"):
+                    raise StaleState("导入预览未完成或已变化，请重新预览。")
+                candidate_rules = [dict(r, id=r.get("id") or uuid.uuid4().hex[:12]) for r in plan["rules"]]
+                def semantic(items):
+                    return [(r["kind"], r["value"], r["target"]) for r in items]
+
+                if semantic(candidate_rules) == semantic(rules):
+                    return IMPORT_NO_CHANGE
+                policy["rules"] = candidate_rules
+            elif action == "rule-save":
                 rule = {
                     "id": payload.get("id") or uuid.uuid4().hex[:12],
                     "kind": payload["kind"],

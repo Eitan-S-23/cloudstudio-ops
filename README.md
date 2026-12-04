@@ -1,3 +1,19 @@
+# Domain Rule Transfer (prepared 2026-12-04)
+
+Rules now have an independent two-button row: 导入规则 / 导出规则.
+Use /clash import or /clash export. Export sends only ordered custom
+domain rules as clash-domain-rules.yaml. Import accepts UTF-8 YAML/TXT
+up to 512 KiB, previews merge/replace, requires target mapping/conflict
+choices and confirmation, and records one undo entry. Replace needs
+a second confirmation; no-op creates no history. Sessions are private
+user/chat-bound and expire after five idle minutes. File permissions
+must be verified for the existing App before mobile acceptance.
+
+Install all five shared clash_*.py modules together with the updated
+adapter. This source package is not a deployment receipt. Do not
+publish a Tencent manifest or restart an instance without deployment
+authorization. Preserve user rules, groups, subscriptions and mode.
+
 # cloudstudio-ops
 
 腾讯 Cloud Studio 免费空间(eitan/icgsqq)的**自动部署通道**。

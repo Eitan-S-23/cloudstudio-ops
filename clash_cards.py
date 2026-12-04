@@ -4,7 +4,10 @@ import html
 import threading
 import time
 
-from clash_manager import GROUP_TYPES, PAGE_SIZE, ClashError, StaleState, encoded
+if __package__:
+    from .clash_manager import GROUP_TYPES, PAGE_SIZE, ClashError, StaleState, encoded
+else:
+    from clash_manager import GROUP_TYPES, PAGE_SIZE, ClashError, StaleState, encoded
 
 RULE_LABELS = {"DOMAIN": "完整域名", "DOMAIN-SUFFIX": "域名及子域名", "DOMAIN-KEYWORD": "域名关键词"}
 GROUP_LABELS = {
@@ -208,8 +211,18 @@ class ClashConsole:
         self.job_lock = threading.Lock()
         self.event_lock = threading.Lock()
         self.seen = {}
+        self.transfers = None
+        self.allow_control = True
 
-    def start(self, value, fields, reply, event_id=""):
+    def configure_transfers(self, label, allow_control=True):
+        if __package__:
+            from .clash_transfer_ui import RuleTransferUI
+        else:
+            from clash_transfer_ui import RuleTransferUI
+        self.transfers = RuleTransferUI(self.manager, label, allow_control)
+        self.allow_control = allow_control
+
+    def start(self, value, fields, reply, event_id="", owner=("", ""), send_file=None, file_input=None):
         """Called only after owner authorization; no network or disk in the callback."""
         with self.event_lock:
             now = time.monotonic()
@@ -226,7 +239,24 @@ class ClashConsole:
         def run():
             try:
                 try:
-                    result = self.render(value, fields)
+                    if file_input is not None:
+                        if self.transfers is None:
+                            raise ClashError("规则文件导入尚未配置。")
+                        ticket = self.transfers.upload_ticket(owner)
+                        payload = self.transfers.receive_file(owner, ticket, file_input())
+                    elif str(value.get("a", "")).startswith("clash:transfer-"):
+                        if self.transfers is None:
+                            raise ClashError("规则文件传输尚未配置。")
+                        payload = self.transfers.execute(value, fields, owner)
+                    else:
+                        payload = {"card": self.render(value, fields)}
+                    if payload.get("file"):
+                        attachment = payload["file"]
+                        if send_file is None or not send_file(
+                            attachment["name"], attachment["content"].encode()
+                        ):
+                            raise ClashError("规则附件发送未确认，请重新导出。")
+                    result = payload["card"]
                 except ClashError as error:
                     result = card(
                         "Clash 操作未完成",
@@ -300,6 +330,8 @@ class ClashConsole:
             elements.append(
                 row(button("添加规则", "rule-form", style="primary"), button("订阅规则", "base-rules"))
             )
+            elements.append(row(button("导入规则", "transfer-import", disabled=not self.allow_control),
+                                button("导出规则", "transfer-export")))
         if not items:
             elements.append(markdown("暂无规则。"))
         for index, item in enumerate(items, (page - 1) * 6 + 1):
@@ -509,6 +541,7 @@ class ClashConsole:
             [
                 markdown(
                     "发送 clash 打开首页。\nclash rules：域名规则\nclash groups：规则组\n"
+                    "clash import：导入自定义域名规则\nclash export：导出自定义域名规则文件\n"
                     "clash connections：当前连接\n"
                     "clash nodes 组名：查看节点\nclash test 组名：测速第一页\nclash undo：确认撤销最近修改\n"
                     "clash on / off / status：原有代理开关\n\n"
@@ -528,11 +561,17 @@ class ClashConsole:
         if not args:
             return {"a": "clash:home"}
         head = args[0].lower()
+        if head in {"import", "export", "导入", "导出"} and len(args) != 1:
+            return {"a": "clash:help"}
         if head in ("mode", "模式"):
             aliases = {"规则": "rule", "全局": "global", "直连": "direct"}
             mode = aliases.get(args[1], args[1].lower()) if len(args) == 2 else ""
             return {"a": "clash:mode", "s": mode} if mode in MODE_LABELS else {"a": "clash:help"}
         aliases = {
+            "import": "transfer-import",
+            "导入": "transfer-import",
+            "export": "transfer-export",
+            "导出": "transfer-export",
             "status": "home",
             "状态": "home",
             "rules": "rules",
