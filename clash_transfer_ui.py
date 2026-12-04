@@ -36,7 +36,7 @@ else:
     from clash_transfer import FILE_NAME, MAX_FILE_BYTES
 
 SESSION_SECONDS = 300
-MAX_PASTE_CHARS = 8000
+MAX_PASTE_CHARS = 1000
 
 
 def is_transfer(value):
@@ -90,7 +90,7 @@ class RuleTransferUI:
             [
                 markdown(
                     "当前方式：**" + ("合并" if draft["mode"] == "merge" else "替换全部自定义规则") + "**\n"
-                "请在当前私聊发送 YAML/TXT 文件，或在下面粘贴内容。文件上限 512 KiB，最多 200 条。\n"
+                "请在当前私聊发送 YAML/TXT 文件，或粘贴最多 1000 字符。文件上限 512 KiB，最多 200 条。\n"
                     "5 分钟未操作后过期。上传和预览不会修改规则，最终确认后才应用。\n"
                     "合并保留原规则顺序，新规则追加；替换按文件顺序生成自定义规则列表。"
                 ),
@@ -287,7 +287,7 @@ class RuleTransferUI:
         if action == "paste" and draft["stage"] == "input":
             text = fields.get("content")
             if not isinstance(text, str) or len(text) > MAX_PASTE_CHARS:
-                raise ClashError("粘贴内容最多 8000 字符；较长内容请上传文件。")
+                raise ClashError("粘贴内容最多 1000 字符；较长内容请上传文件。")
             draft["text"] = text
             self._plan(draft)
             return self._preview(draft)

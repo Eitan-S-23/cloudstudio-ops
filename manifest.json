@@ -1,5 +1,5 @@
 {
-  "version": 25,
+  "version": 26,
   "updated": "2026-12-04",
   "restart": "bot",
   "files": [
@@ -17,7 +17,7 @@
     },
     {
       "path": "clash_transfer_ui.py",
-      "sha256": "5016314ab350824cc108073f7c67caf61e59378fb6d918f0c19d34f18de355cc"
+      "sha256": "aad40564a6b176d60a810f9cc9b270d876c460f593096c51c7e854f520f67f73"
     },
     {
       "path": "clash_files.py",
