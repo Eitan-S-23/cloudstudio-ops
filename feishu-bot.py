@@ -1570,7 +1570,7 @@ def start_cc_switch(api_client, message_id, kind, value, force_repair=False):
 
 
 def make_card_action_handler(config, api_client=None):
-    """Authorize callbacks; Clash work acknowledges immediately and replies asynchronously."""
+    """Authorize callbacks; Clash work acknowledges immediately and updates its source card."""
 
     def respond(card=None, toast_type=None, toast_text=None):
         payload = {}
@@ -1602,8 +1602,7 @@ def make_card_action_handler(config, api_client=None):
                 fields = getattr(event.action, "form_value", None) or {}
 
                 def reply(card):
-                    if not _reply(api_client, message_id, card, "interactive"):
-                        build_reply(api_client, message_id, "Clash 卡片发送失败，请重新发送 clash 并查看当前状态。")
+                    _update_card(api_client, message_id, card)
 
                 event_id = getattr(getattr(data, "header", None), "event_id", "") or ""
                 _, send_file, _ = clash_delivery(api_client, message_id)
@@ -1671,6 +1670,22 @@ def install_card_frame_patch():
 
 
 # ---------- 消息回复 ----------
+
+def _update_card(api_client, message_id, card):
+    from lark_oapi.api.im.v1 import PatchMessageRequest, PatchMessageRequestBody
+
+    request = PatchMessageRequest.builder().message_id(message_id).request_body(
+        PatchMessageRequestBody.builder().content(json.dumps(card, ensure_ascii=False)).build()
+    ).build()
+    try:
+        response = api_client.im.v1.message.patch(request)
+        if not response.success():
+            print(f"Clash card update failed: code={response.code}", file=sys.stderr, flush=True)
+        return response.success()
+    except Exception as error:
+        print(f"Clash card update failed: {type(error).__name__}", file=sys.stderr, flush=True)
+        return False
+
 
 def _reply(api_client, message_id, content, msg_type):
     request = (

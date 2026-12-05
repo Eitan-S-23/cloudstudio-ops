@@ -22,6 +22,8 @@ GROUP_TYPES = ("select", "url-test", "fallback", "load-balance")
 BUILTINS = {"DIRECT", "REJECT", "REJECT-DROP", "PASS", "COMPATIBLE"}
 MAX_RULES = 200
 MAX_GROUPS = 40
+MAX_LOCAL_PROXIES = 32
+MAX_LOCAL_PROXY_BYTES = 256 * 1024
 PAGE_SIZE = 12
 IMPORT_NO_CHANGE = "规则相同，无需修改；未新增撤销记录。"
 
@@ -87,6 +89,7 @@ class ClashManager:
         self.source = self.root / "config.yaml"
         self.state_dir = self.root / ".butler"
         self.state_file = self.state_dir / "state.json"
+        self.local_proxies = self.state_dir / "proxies.local.yaml"
         self.effective = self.state_dir / "effective.yaml"
         self.api_url = api.rstrip("/")
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -134,6 +137,10 @@ class ClashManager:
                 )
             ):
                 raise ClashError("Clash 配置的节点、规则组或订阅提供者格式无效。")
+            local_raw, local_nodes = self._local_proxies(base)
+            if local_raw:
+                base["proxies"] = list(base.get("proxies", [])) + local_nodes
+                raw += b"\0local-proxies\0" + local_raw
             return raw, base
         except ImportError as error:
             raise ClashError("管家缺少 PyYAML 依赖。") from error
@@ -141,6 +148,46 @@ class ClashManager:
             raise ClashError("无法读取 Clash 配置。") from error
         except yaml.YAMLError as error:
             raise ClashError("Clash YAML 解析失败，请检查原配置。") from error
+
+    def _local_proxies(self, base):
+        import yaml
+
+        self._path(self.local_proxies)
+        try:
+            with self.local_proxies.open("rb") as stream:
+                raw = stream.read(MAX_LOCAL_PROXY_BYTES + 1)
+        except FileNotFoundError:
+            return b"", []
+        except OSError as error:
+            raise ClashError("本地节点文件无法读取，已停止应用。") from error
+        try:
+            if len(raw) > MAX_LOCAL_PROXY_BYTES:
+                raise ValueError("local proxy file too large")
+            local = yaml.safe_load(raw)
+            if not isinstance(local, dict) or set(local) != {"proxies"}:
+                raise ValueError("invalid local proxy document")
+            nodes = local["proxies"]
+            if not isinstance(nodes, list) or len(nodes) > MAX_LOCAL_PROXIES:
+                raise ValueError("invalid local proxy list")
+            names = BUILTINS | {"GLOBAL"} | {
+                item["name"]
+                for item in [*base.get("proxies", []), *base.get("proxy-groups", [])]
+                if isinstance(item, dict) and isinstance(item.get("name"), str)
+            }
+            for node in nodes:
+                if (
+                    not isinstance(node, dict)
+                    or not isinstance(node.get("name"), str)
+                    or node.get("type") != "wireguard"
+                ):
+                    raise ValueError("invalid local WireGuard node")
+                name = name_value(node["name"])
+                if name != node["name"] or name in names:
+                    raise ValueError("local node name collision")
+                names.add(name)
+            return raw, nodes
+        except (ValueError, TypeError, yaml.YAMLError) as error:
+            raise ClashError("本地节点文件格式无效、名称冲突或超过限制，已停止应用。") from error
 
     def _state(self):
         self._path(self.state_file)

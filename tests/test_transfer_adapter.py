@@ -15,6 +15,30 @@ spec.loader.exec_module(bot)
 
 
 class TransferAdapterTests(unittest.TestCase):
+    def test_clash_callback_patches_original_and_failed_patch_does_not_reply(self):
+        client = Mock()
+        client.im.v1.message.patch.return_value.success.return_value = True
+        handler = bot.make_card_action_handler({"owner_open_id": "ou_owner"}, client)
+        data = NS(header=NS(event_id="evt_update"), event=NS(
+            operator=NS(open_id="ou_owner"), context=NS(open_message_id="om_card", open_chat_id="oc_private"),
+            action=NS(value={"a": "clash:measure", "g": "Group", "p": 2}, form_value={}, option=""),
+        ))
+        with patch.object(bot.clash_console, "start", return_value="accepted") as start:
+            response = handler(data)
+            self.assertIsNone(response.card)
+            deliver = start.call_args.args[2]
+            deliver({"body": {"elements": []}})
+            request = client.im.v1.message.patch.call_args.args[0]
+            self.assertEqual(request.message_id, "om_card")
+            self.assertEqual(json.loads(request.request_body.content), {"body": {"elements": []}})
+            client.im.v1.message.patch.return_value.success.return_value = False
+            client.im.v1.message.patch.return_value.code = 230002
+            deliver({"body": {"elements": []}})
+            client.im.v1.message.patch.side_effect = TimeoutError()
+            deliver({"body": {"elements": []}})
+        self.assertEqual(client.im.v1.message.patch.call_count, 3)
+        client.im.v1.message.reply.assert_not_called()
+
     def test_text_command_preserves_private_context(self):
         with patch.object(bot.clash_console, "start", return_value="已接收，完成后会在此回复。") as start:
             bot.handle_clash_text_command(Mock(), "om_msg", ["import"], "ou_owner", "oc_private")

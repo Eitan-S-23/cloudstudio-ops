@@ -228,7 +228,7 @@ class ClashConsole:
             now = time.monotonic()
             self.seen = {key: stamp for key, stamp in self.seen.items() if now - stamp < 600}
             if event_id and event_id in self.seen:
-                return "这项操作已接收，请查看回复。"
+                return "这项操作已接收。"
             if not self.job_lock.acquire(blocking=False):
                 return "已有 Clash 操作进行中，请稍后再试。"
             if event_id:
@@ -277,7 +277,7 @@ class ClashConsole:
                 self.job_lock.release()
 
         threading.Thread(target=run, daemon=True, name="clash-console").start()
-        return "已接收，完成后会在此回复。"
+        return "已接收，正在处理。"
 
     def nodes(self, group, page=1, measure=False):
         proxies = self.manager.proxies()

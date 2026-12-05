@@ -115,8 +115,33 @@ It does not undo subscriptions, proxy on/off actions, or manual node selection.
 All API requests bypass environment HTTP proxies, authenticate with the source
 configuration's `secret`, and target the loopback controller. Authorization remains the
 butler's existing `owner_open_id` check. Callback responses acknowledge immediately;
-one bounded worker handles Clash operations and replies to the originating message.
+one bounded worker handles Clash operations and updates the originating card.
 Connections show only the first 50 current destinations/rules/chains, not payloads.
+
+## Local WireGuard Nodes And Card Updates (2026-12-06)
+
+Clash button results use the message PATCH API to replace their original card.
+Refresh, pagination, measurements, node selection and rule/group forms stay in
+that message. The immediate callback returns a short toast. Text commands still
+create an initial card; rule exports send a file attachment and update the source
+card. A failed card PATCH is logged without creating a fallback message.
+The callback owner gate, bounded executor and event deduplication are retained.
+
+Administrators may keep independent WireGuard nodes in the root-owned 0600
+`/workspace/clash/.butler/proxies.local.yaml` under its private 0700 directory.
+The file contains only a `proxies` list, at most 32 WireGuard nodes and 256 KiB.
+Node names must not collide with subscription nodes, groups or built-in targets.
+The sidecar participates in the revision and is merged in memory; the original
+subscription remains unchanged. Native mihomo validation runs before applying.
+Domain-rule export does not include local node credentials.
+
+WARP is added to `Default Proxy` as an available member without selecting it.
+Each container owns a separate ordinary WARP device and private keys. Device
+management metadata stays in `.butler/warp-device.json`, never in this repository.
+Group undo removes the membership edit, not the device registration. Complete
+removal must also delete the owned device and its private node configuration.
+Local nodes depend on the running butler's ordinary 30-second reconciliation
+after subscription changes or core starts.
 
 ## Rollout Contract
 
